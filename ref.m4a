@@ -1,1 +1,96 @@
-ref.m4a
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>احراز هویت صوتی — دمو</title>
+  <style>
+    body{margin:0;min-height:100vh;display:grid;place-items:center;background:#050811;color:#f8fafc;font-family:sans-serif}
+    .box{width:min(540px,92vw);display:grid;gap:14px;padding:20px;border-radius:20px;background:#0b1222;border:1px solid rgba(56,189,248,.25)}
+    canvas{width:100%;height:240px;border-radius:16px;background:#070b14}
+    .row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+    button{padding:11px 18px;border:0;border-radius:12px;background:linear-gradient(135deg,#06b6d4,#6366f1);color:#fff;font-weight:700;cursor:pointer}
+    .status{font-size:13px;color:#cbd5e1}
+  </style>
+</head>
+<body>
+  <div class="box">
+    <canvas id="fx" width="540" height="240"></canvas>
+    <div class="row">
+      <button id="btn" type="button">شروع ضبط و بررسی (۵۰٪)</button>
+      <div id="status" class="status">آماده — آستانه: ۵۰٪</div>
+    </div>
+  </div>
+  <script>
+    const THRESHOLD = 0.50;
+    const REF = [0.62,0.71,0.58,0.44,0.35,0.28,0.22,0.18,0.15,0.12,0.10,0.08];
+    const c = document.getElementById("fx"), ctx = c.getContext("2d");
+    const btn = document.getElementById("btn"), statusEl = document.getElementById("status");
+    let audioCtx, analyser, stream, rec=false, score=0, pulse=0;
+    const dots = Array.from({length:64},()=>({a:Math.random()*6.28,r:45+Math.random()*80,s:(Math.random()-.5)*.02,z:1+Math.random()*2.2}));
+
+    function sim(data){
+      const step = Math.floor((data.length*.65)/REF.length);
+      let dot=0,n1=0,n2=0;
+      for(let b=0;b<REF.length;b++){
+        let sum=0; for(let i=0;i<step;i++) sum+=data[b*step+i];
+        const v=sum/(step*255);
+        dot+=v*REF[b]; n1+=v*v; n2+=REF[b]*REF[b];
+      }
+      const raw = (n1&&n2)?dot/(Math.sqrt(n1)*Math.sqrt(n2)):0;
+      return Math.max(0,Math.min(1,raw*.92+.14));
+    }
+
+    function loop(){
+      const cx=c.width/2, cy=c.height/2.1;
+      ctx.fillStyle="rgba(7,11,20,.25)"; ctx.fillRect(0,0,c.width,c.height);
+      let data=null;
+      if(analyser){ data=new Uint8Array(analyser.frequencyBinCount); analyser.getByteFrequencyData(data); }
+      if(rec && data) score = score*.78 + sim(data)*.22;
+      const ok = score >= THRESHOLD, col = ok ? "#22d3ee" : "#f59e0b";
+      pulse += .04 + score*.08;
+
+      for(const d of dots){
+        d.a += d.s*(1+score*2.4);
+        const rr = d.r + Math.sin(pulse+d.a*3)*(8+score*16);
+        ctx.beginPath();
+        ctx.arc(cx+Math.cos(d.a)*rr, cy+Math.sin(d.a)*rr*.65, d.z, 0, 6.28);
+        ctx.fillStyle = ok ? "rgba(34,211,238,.65)" : "rgba(251,191,36,.55)";
+        ctx.fill();
+      }
+      for(let i=0;i<64;i++){
+        const a=(i/64)*6.28-1.57, v=data?data[i%data.length]/255:(.18+.12*Math.sin(pulse+i));
+        ctx.strokeStyle = i%2? "#818cf8" : col; ctx.lineWidth=2.3;
+        ctx.beginPath();
+        ctx.moveTo(cx+Math.cos(a)*42, cy+Math.sin(a)*42*.72);
+        ctx.lineTo(cx+Math.cos(a)*(42+v*56), cy+Math.sin(a)*(42+v*56)*.72);
+        ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(cx,cy,36,0,6.28);
+      ctx.fillStyle="#0b1222"; ctx.fill(); ctx.lineWidth=2; ctx.strokeStyle=col; ctx.stroke();
+      ctx.fillStyle="#f8fafc"; ctx.font="700 18px sans-serif"; ctx.textAlign="center"; ctx.textBaseline="middle";
+      ctx.fillText(Math.round(score*100)+"%", cx, cy-4);
+      ctx.fillStyle="#94a3b8"; ctx.font="11px sans-serif";
+      ctx.fillText(ok?"تایید ≥50%":"در حال سنجش", cx, cy+15);
+      requestAnimationFrame(loop);
+    }
+
+    btn.onclick = async () => {
+      if(!rec){
+        stream = await navigator.mediaDevices.getUserMedia({audio:true});
+        audioCtx = new (AudioContext||webkitAudioContext)();
+        analyser = audioCtx.createAnalyser(); analyser.fftSize=512;
+        audioCtx.createMediaStreamSource(stream).connect(analyser);
+        rec=true; btn.textContent="توقف و ثبت"; statusEl.textContent="در حال تحلیل صدا...";
+      } else {
+        rec=false; btn.textContent="شروع ضبط و بررسی (۵۰٪)";
+        stream?.getTracks().forEach(t=>t.stop()); audioCtx?.close(); analyser=null;
+        const pct=Math.round(score*100);
+        statusEl.textContent = score>=THRESHOLD ? `تایید شد (${pct}% ≥ 50%)` : `رد شد (${pct}% < 50%)`;
+      }
+    };
+    loop();
+  </script>
+</body>
+</html>
